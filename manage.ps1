@@ -87,6 +87,13 @@ switch ($action) {
         Write-Host "`n=== START: TAXI EMPIRE free local stack ==="
         Write-Host "[1/4] Docker: backend + bot + frontend + nginx  (building images)"
         Docker-LocalUp
+        # Recreate nginx if it's already running so a changed nginx.conf is picked
+        # up (up -d does not re-copy a changed read-only bind mount into a live
+        # container).
+        if (docker ps --filter "name=taxi-empire-usa-nginx-1" --format "{{.Names}}" | Select-String 'nginx-1') {
+            Push-Location $root
+            try { docker compose -f docker-compose.local.yml --env-file .env up -d --force-recreate --no-deps nginx 2>&1 | Out-Null } finally { Pop-Location }
+        }
         $backendUp = Wait-Health "http://localhost:8000/health" 20
         $nginxUp   = Wait-Health "http://localhost:$localPort/health" 25
         if ($backendUp) { Write-Host "   backend up on localhost:8000" } else { Write-Warning "   backend not responding yet (docker compose -f docker-compose.local.yml logs backend)" }
