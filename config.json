@@ -1,0 +1,13 @@
+{
+  "local_port": 5007,
+  "cloudflared": "C:\\Users\\butch\\scoop\\apps\\nodejs-lts\\current\\bin\\cloudflared",
+  "tunnel_command": ["tunnel", "--no-autoupdate", "--url", "http://localhost:5007"],
+  "python": "python",
+  "log_file": "manager.log",
+  "status_file": "status.json",
+  "poll_interval": 10,
+  "reassert_interval": 300,
+  "telegram_bot_endpoint": "",
+  "telegram_bot_secret": "",
+  "proxies": null
+}

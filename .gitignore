@@ -1,0 +1,14 @@
+.env
+*.db
+*.sqlite*
+__pycache__/
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+*.log
+manager.log
+manager.err.log
+status.json
+manager.pid
+*.local.db
