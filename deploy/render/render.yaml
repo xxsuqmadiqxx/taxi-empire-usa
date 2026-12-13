@@ -7,20 +7,26 @@
 #   1. taxi-empire-db      - Postgres 16 (the game database)
 #   2. taxi-empire-backend - FastAPI web service (API, /api + /admin + /health)
 #   3. taxi-empire-bot     - aiogram Telegram bot (background worker, long-poll)
-#   4. taxi-empire-front   - React SPA served as a Render Static Site ("spasite").
-#                             Render runs `npm install && npm run build` on every
-#                             deploy, so there is NOTHING to upload manually.
+#   4. taxi-empire-front   - React game SPA served by an nginx web service.
+#                             NOTE: a Render "Static Site" has NO Blueprint type,
+#                             so the frontend is a normal `web` service. Its
+#                             Dockerfile (frontend/Dockerfile) runs
+#                             `npm install && npm run build` on every deploy and
+#                             nginx serves dist/ and reverse-proxies /api,
+#                             /admin and /health to the backend — so there is
+#                             NOTHING to upload and NO manual routing rules.
 #
 # AFTER the blueprint creates the resources you must:
 #   * set the secrets (bot token, admin key, TOTP, app secret) in the dashboard,
 #   * claim a free onrender.com domain and attach it to the FRONTEND,
-#   * add Routing rules on the frontend forwarding /api, /admin, /ton, /health,
-#     /ton-health to the backend (so the API is same-origin — no CORS/interstitial),
 #   * set that domain in @BotFather (/setdomain) and in the bot's WEBAPP_URL.
+#   * The /api, /admin and /health proxies are already baked into the frontend
+#     nginx config (frontend/nginx/default.conf), so no dashboard routing step.
 #
-# The {{...}} values are filled in by Render during a Blueprint deploy. Hardcode
-# the Postgres connection into the backend so the first build works before you
-# edit anything (you can also set DATABASE_URL manually later).
+# The {{...}} values are filled in by Render during a Blueprint deploy.
+# {{taxi-empire-backend}} below is the backend's onrender.com subdomain, which
+# Render injects at deploy time so the frontend nginx can reach the backend
+# (you don't have to edit it manually).
 services:
   - type: pserv
     name: taxi-empire-db
@@ -60,9 +66,10 @@ services:
         value: ""
       - key: TONAPI_TOKEN
         sync: false
-      # The frontend is same-origin (proxied through the SPA), so it needs no
-      # CORS entry here. The only extra origin is the backend's own subdomain,
-      # which serves /health and /ton-health directly.
+      # The game and admin panel are now SAME-ORIGIN (served by the frontend's
+      # nginx, which proxies /api + /admin here), so the frontend needs NO CORS
+      # entry. Keep the backend's own subdomain (serves /health directly) plus
+      # the local dev origins.
       - key: CORS_ORIGINS
         value: http://taxi-empire-backend.onrender.com,http://localhost:5173,http://localhost:5174
 
@@ -79,44 +86,22 @@ services:
       - key: WEBAPP_URL
         value: https://taxi-empire-usa.onrender.com
 
-  - type: spasite
+  - type: web
     name: taxi-empire-front
     plan: free
-    runtime: node
-    buildCommand: npm install && npm run build
-    publishPath: frontend/dist
+    runtime: docker
+    dockerContext: ./frontend
+    dockerFilePath: ./frontend/Dockerfile
     autoDeploy: true
-    # VITE_API_URL is intentionally LEFT EMPTY (not set) so the built app calls
-    # RELATIVE /api, /admin and /ton paths. Those stay same-origin behind this
-    # domain; the Routing rules below forward them to the backend service.
-    # This is what keeps the Telegram Mini App free of interstitial pages.
-    routing:
-      - path: /api/*
-        proxy:
-          upstream: taxi-empire-backend
-      - path: /admin/*
-        proxy:
-          upstream: taxi-empire-backend
-      - path: /ton/*
-        proxy:
-          upstream: taxi-empire-backend
-      # Admin control center: a second React SPA committed under
-      # frontend/dist/control/. The SPA build only emits the GAME into dist
-      # root, so the control SPA ships as a static commit and never gets
-      # wiped by a rebuild. /control/ is served static; its /admin/* API
-      # calls are forwarded to the backend by the rule below.
-      - path: /control
-        static:
-          path: control/index.html
-      - path: /control/*
-        static:
-          path: control/
-      - path: /admin/*
-        proxy:
-          upstream: taxi-empire-backend
-      - path: /health
-        proxy:
-          upstream: taxi-empire-backend
-      - path: /ton-health
-        proxy:
-          upstream: taxi-empire-backend
+    healthCheckPath: /health
+    # VITE_API_URL is intentionally LEFT EMPTY (the Dockerfile's ARG defaults to
+    # "") so the built app calls RELATIVE /api, /admin and /ton paths. Those stay
+    # same-origin behind this domain; the frontend nginx (nginx/default.conf)
+    # forwards them to the backend. This keeps the Mini App free of
+    # interstitial pages.
+    envVars:
+      # Render injects the backend's real onrender.com subdomain at deploy time
+      # (e.g. taxi-empire-backend.onrender.com) so the nginx proxy works without
+      # manual editing. If you pin a custom domain, set this to that domain.
+      - key: BACKEND_UPSTREAM
+        value: "{{taxi-empire-backend}}"

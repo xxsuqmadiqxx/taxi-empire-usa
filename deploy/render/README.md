@@ -8,7 +8,7 @@ Everything needed to get a **public, interstitial-free** Render deployment is in
 | `taxi-empire-db` | Postgres (free 250 MB) | game database |
 | `taxi-empire-backend` | Web (Docker, FastAPI) | API `/api/*`, `/admin/*`, `/health`, `/ton/*` |
 | `taxi-empire-bot` | Worker (Docker, aiogram) | Telegram bot + sets the WebApp menu button |
-| `taxi-empire-front` | **Static Site** (React) | serves the game SPA **and** the admin panel |
+| `taxi-empire-front` | **Web** (Docker, nginx) | serves the game SPA **and** the admin panel, and proxies the API |
 
 ## How it's interstitial-free (the key)
 
@@ -18,23 +18,27 @@ domain** (e.g. `taxi-empire-usa.onrender.com`) and attach it to the frontend.
 Render auto-issues/renews the TLS cert, so you get a clean HTTPS URL with no
 interstitial — all on the free tier.
 
-### Routing (built into `render.yaml`)
+### Routing (built into the frontend image — no dashboard steps)
 
-The frontend is the **single public domain**. It serves:
-- `/` → the **game** (React SPA, built by Render on every deploy — **nothing to
-  upload**). The app calls **relative** `/api`, `/ton` paths (VITE_API_URL is
+A Render "Static Site" has **no** Blueprint type, so the frontend is a normal
+`web` service. Its Dockerfile (`frontend/Dockerfile`) builds the React game on
+every deploy and ships an nginx config (`frontend/nginx/default.conf`) that:
+- `/` → the **game** (React SPA, built from source — **nothing to upload**).
+  The app calls **relative** `/api` and `/admin` paths (VITE_API_URL is
   intentionally empty), so it's same-origin behind this domain.
 - `/control/` → the **admin panel** (a second React SPA, committed in the repo
-  at `frontend/dist/control/`).
+  at `frontend/dist/control/`; the game rebuild never touches it).
+- reverse-proxies `/api/*`, `/admin/*` and `/health` → `taxi-empire-backend`.
 
-and forwards (proxy → `taxi-empire-backend`):
-- `/api/*`, `/admin/*`, `/ton/*`, `/health`, `/ton-health`
-
+The backend's subdomain is injected automatically: `render.yaml` sets
+`BACKEND_UPSTREAM = {{taxi-empire-backend}}`, which Render expands to the
+backend's live `onrender.com` subdomain at deploy time and the Dockerfile
+substitutes into the nginx config. **You never add routing rules by hand.**
 So the game, the admin panel, and the API all live on **one domain** — the
 simplest, interstitial-free setup.
 
 > **Cost:** free tier = 1 free web service, 1 free worker, 1 free 250 MB
-> Postgres. The backend (web) + bot (worker) + static site all fit. Free web
+> Postgres. The backend (web) + bot (worker) + frontend (web) all fit. Free web
 > services sleep after ~15 min idle and wake in a few seconds — fine for a
 > test/soft launch. For heavy 24/7 traffic use the VPS path in `INSTALL.md`.
 > There's no free Redis, so per-IP rate limiting degrades gracefully; Telegram
@@ -130,9 +134,14 @@ before crediting, so nothing is faked when these are unset.
 
 ## If something doesn't work
 - **Backend `{"detail":"Not found"}` on a route** → you're hitting the frontend
-  domain; the routing rule for that path may be missing (check `render.yaml`).
+  domain; the nginx `location` for that path is missing (check
+  `frontend/nginx/default.conf`).
+- **`/api` or `/admin` 502 / can't reach upstream** → the `BACKEND_UPSTREAM`
+  placeholder wasn't substituted. It should auto-fill from
+  `{{taxi-empire-backend}}` at deploy time; if not, set `BACKEND_UPSTREAM`
+  on the frontend service to the backend's `onrender.com` subdomain and redeploy.
 - **Admin `/admin/*` 403 / auth errors** → wrong `ADMIN_API_KEY`/TOTP, or the
-  `/admin/*` proxy rule isn't active (re-save the Blueprint).
+  `/admin/` nginx location isn't matching (re-save the Blueprint / rebuild).
 - **Game shows a login/blank instead of the car list** → the backend isn't up or
   `DATABASE_URL` is wrong; check the backend's deploy + health.
 - **Interstill appears again** → the custom domain isn't attached to the
