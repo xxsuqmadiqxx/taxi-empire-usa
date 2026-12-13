@@ -1,0 +1,8 @@
+# Companion to the root .gitignore, which already ignores the game's generated
+# dist artifacts (index.html, assets/, cars/, *.json, icon.svg) and the
+# node_modules. This file is kept to document that, and to ensure the admin
+# panel under control/ and the 404.html (needed for client-side routing) stay
+# committed even if the root rules are ever broadened.
+!control/
+!control/**
+!404.html

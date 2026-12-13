@@ -100,6 +100,20 @@ services:
       - path: /ton/*
         proxy:
           upstream: taxi-empire-backend
+      # Admin control center: a second React SPA committed under
+      # frontend/dist/control/. The SPA build only emits the GAME into dist
+      # root, so the control SPA ships as a static commit and never gets
+      # wiped by a rebuild. /control/ is served static; its /admin/* API
+      # calls are forwarded to the backend by the rule below.
+      - path: /control
+        static:
+          path: control/index.html
+      - path: /control/*
+        static:
+          path: control/
+      - path: /admin/*
+        proxy:
+          upstream: taxi-empire-backend
       - path: /health
         proxy:
           upstream: taxi-empire-backend

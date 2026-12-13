@@ -1,180 +1,139 @@
-# Deploy TAXI EMPIRE USA to Render (free tier, no interstitial)
+# Deploy TAXI EMPIRE USA to Render (free, no interstitial)
 
-This folder holds everything Render needs:
+Everything needed to get a **public, interstitial-free** Render deployment is in
+`render.yaml`. It provisions four free services at once:
 
-- `render.yaml` — a Blueprint that provisions all four services at once.
-- `nginx/` — the Docker image that serves the **built** React SPA and proxies
-  `/api`, `/admin`, `/health` to the backend service.
-- `../infra/local/nginx.render.conf` — the same routing, kept for reference.
+| Service | Type | What it does |
+|---|---|---|
+| `taxi-empire-db` | Postgres (free 250 MB) | game database |
+| `taxi-empire-backend` | Web (Docker, FastAPI) | API `/api/*`, `/admin/*`, `/health`, `/ton/*` |
+| `taxi-empire-bot` | Worker (Docker, aiogram) | Telegram bot + sets the WebApp menu button |
+| `taxi-empire-front` | **Static Site** (React) | serves the game SPA **and** the admin panel |
 
-Render's free `*.onrender.com` subdomains show a **warning interstitial** that
-breaks the Telegram Mini App, so you **must** serve the frontend on a
-**custom `onrender.com` domain** with a valid TLS cert. That is the only way to
-get a clean, interstitial-free HTTPS URL on the free tier.
+## How it's interstitial-free (the key)
 
-> Cost note: the free plan gives you **1 free web service**, **1 free worker**,
-> and **1 free 250 MB Postgres** per team. The **backend** and the **frontend
-> nginx host** are *both* web services, so on a fresh free account one of them
-> may move to "free spin-down" (sleeps after ~15 min idle) — fine for a test
-> launch, not for heavy 24/7 traffic. Redis isn't on the free list, so rate
-| limiting degrades gracefully (the backend already handles a missing Redis for
-> the SQLite path). For a real launch use the VPS + Docker Compose path in the
-> repo root `INSTALL.md`.
+Render's default `*.onrender.com` subdomains show a **warning interstitial**
+that breaks a Telegram Mini App. The fix is to **claim a free `onrender.com`
+domain** (e.g. `taxi-empire-usa.onrender.com`) and attach it to the frontend.
+Render auto-issues/renews the TLS cert, so you get a clean HTTPS URL with no
+interstitial — all on the free tier.
 
----
+### Routing (built into `render.yaml`)
 
-## 1. Push the code to GitHub
+The frontend is the **single public domain**. It serves:
+- `/` → the **game** (React SPA, built by Render on every deploy — **nothing to
+  upload**). The app calls **relative** `/api`, `/ton` paths (VITE_API_URL is
+  intentionally empty), so it's same-origin behind this domain.
+- `/control/` → the **admin panel** (a second React SPA, committed in the repo
+  at `frontend/dist/control/`).
 
-```powershell
-cd C:\bob\projects\TAXI_EMPIRE_USA_source_v1.3\taxi-empire-usa
+and forwards (proxy → `taxi-empire-backend`):
+- `/api/*`, `/admin/*`, `/ton/*`, `/health`, `/ton-health`
 
-# (one-time) create an empty repo named "taxi-empire-usa" on GitHub first, then:
-git remote add origin https://github.com/<YOUR_GITHUB_USER>/taxi-empire-usa.git
-git add .
-git commit -m "feat: Render deployment (backend, bot, nginx frontend, render.yaml)"
-git branch -M main
-git push -u origin main
-```
+So the game, the admin panel, and the API all live on **one domain** — the
+simplest, interstitial-free setup.
 
-If you don't have the `gh` CLI, create the empty repo on
-<https://github.com/new> (name it `taxi-empire-usa`, **no** README) before
-`git push`. The `.gitignore` already excludes `.env`, secrets, DB files,
-`node_modules`, `dist`, and the local tunnel-manager artifacts.
-
----
-
-## 2. Deploy the Blueprint
-
-1. Go to <https://dashboard.render.com>.
-2. **New → Blueprint**. Pick your GitHub repo.
-3. Render shows the four services from `render.yaml`
-   (`taxi-empire-db`, `taxi-empire-backend`, `taxi-empire-bot`,
-   `taxi-empire-front`). Click **Create**.
-4. When prompted for the **Postgres** name, accept the default. Render prints
-   the **connection string**
-   (e.g. `postgresql://taxi:***@host.render.com:5432/taxi_empire?sslmode=require`).
-
-> Prefer manual control? Skip the Blueprint and create each service one by one
-> (New → Web Service / Worker / Postgres). The Blueprint just saves clicks.
+> **Cost:** free tier = 1 free web service, 1 free worker, 1 free 250 MB
+> Postgres. The backend (web) + bot (worker) + static site all fit. Free web
+> services sleep after ~15 min idle and wake in a few seconds — fine for a
+> test/soft launch. For heavy 24/7 traffic use the VPS path in `INSTALL.md`.
+> There's no free Redis, so per-IP rate limiting degrades gracefully; Telegram
+> `initData` auth is still enforced by the backend.
 
 ---
 
-## 3. Configure the Backend service
+## Step 1 — Code is on GitHub ✅
+The repo is already pushed: **`xxsuqmadiqxx/taxi-empire-usa`** (branch `main`).
+No action needed. (If you ever re-push, use a GitHub token or `gh auth login`.)
 
-Open **taxi-empire-backend → Environment** and set:
+## Step 2 — Deploy the Blueprint
+1. Go to <https://dashboard.render.com> and sign in (free account).
+2. **New → Blueprint** → select repo **`taxi-empire-usa`** → **main**.
+3. Render lists the four services from `render.yaml` → click **Create**.
+4. Render creates the Postgres database and prints its **connection string**.
+   **Copy it** — you'll paste it in Step 3.
+
+## Step 3 — Configure the **backend** service
+Open **`taxi-empire-backend` → Environment**. Render may pre-fill `DATABASE_URL`
+and `REDIS_URL` from the Blueprint — **replace** them with the real values:
 
 | Key | Value |
 |---|---|
-| `DATABASE_URL` | `postgresql+psycopg://taxi:RENDER_PW@host/DBNAME?sslmode=require` (note **`+psycopg`**, not plain `postgresql`) |
-| `REDIS_URL` | leave blank (rate limiting auto-degrades) or set a free Redis |
+| `DATABASE_URL` | Paste Render's string, but **add `+psycopg`**: `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB?sslmode=require` |
+| `REDIS_URL` | *(leave blank — rate limiting auto-degrades)* |
 | `TELEGRAM_BOT_TOKEN` | your real bot token |
-| `TELEGRAM_BOT_USERNAME` | `TaxiEmpireBot` |
-| `ADMIN_API_KEY` | a 32+ char secret (from your `.env`) |
-| `ADMIN_TOTP_SECRET` | your Base32 TOTP secret (from your `.env`) |
-| `APP_SECRET` | a 64-char secret |
+| `TELEGRAM_BOT_USERNAME` | `TaxiEmpireBot` (your bot's username, no `@`) |
+| `ADMIN_API_KEY` | a random 32+ char secret (admin login) |
+| `ADMIN_TOTP_SECRET` | a Base32 TOTP secret (2FA); generate one |
+| `APP_SECRET` | another random 64-char secret |
 | `TON_NETWORK` | `mainnet` |
-| `CORS_ORIGINS` | `https://<your-domain>` (the custom domain from step 6) |
+| `TON_RECIPIENT_ADDRESS` | your TON **wallet** address (leave blank to skip TON) |
+| `TONAPI_TOKEN` | a tonapi.io token (leave blank to skip TON) |
+| `CORS_ORIGINS` | `https://taxi-empire-usa.onrender.com` |
 
-**Deploy** the backend and confirm `https://<backend>.onrender.com/health`
-returns `{"status":"ok","service":"taxi-empire-api"}`.
+Then **Deploy** the backend and confirm
+`https://taxi-empire-backend.onrender.com/health` returns `{"status":"ok",...}`.
+The backend runs `create_all` + `seed()` on boot, so the schema and seed data
+are created automatically.
 
-> The backend runs `Base.metadata.create_all` + `seed()` on boot, so the
-> Postgres schema and seed data are created automatically — no manual steps.
-
----
-
-## 4. Configure the Bot service
-
-Open **taxi-empire-bot → Environment** and set:
+## Step 4 — Configure the **bot** service
+Open **`taxi-empire-bot` → Environment**:
 
 | Key | Value |
 |---|---|
-| `TELEGRAM_BOT_TOKEN` | your real bot token |
-| `WEBAPP_URL` | `https://<your-domain>` (the **custom domain**, not a subdomain) |
+| `TELEGRAM_BOT_TOKEN` | your real bot token (same as the backend) |
+| `WEBAPP_URL` | `https://taxi-empire-usa.onrender.com` (**custom domain**, HTTPS, no trailing slash) |
 
-Deploy / start the worker. The logs should show the menu button being set.
+Deploy / start the worker. Logs should show the WebApp **menu button** being set.
+> The bot **refuses to start** unless `WEBAPP_URL` is a valid `https://` URL,
+> so set this before starting it.
 
----
-
-## 5. Build & upload the frontend assets
-
-The nginx image does **not** build React; it serves a pre-built `dist`.
-
-### Option A (recommended, no Docker) — a Render Static Site
-1. **New → Static Site** named `taxi-empire-front-static`.
-   - Root Directory: `frontend`
-   - Build Command: `npm install && npm run build`
-   - Publish Directory: `dist`
-   - **Environment:** `VITE_API_URL` = *(empty)* → the app calls **relative**
-     `/api/*` paths (same-origin / interstitial-free).
-2. Attach your custom `onrender.com` domain (step 6) to this static site.
-3. Add **Routing rules** on the static site that forward `/api/*` and
-   `/admin/*` to the backend, so the API stays same-origin behind the
-   frontend domain. With this option you can **drop the nginx web service**.
-
-### Option B — upload a built `dist` to the nginx Docker service
-If you keep `taxi-empire-front` instead:
-```powershell
-cd C:\bob\projects\TAXI_EMPIRE_USA_source_v1.3\taxi-empire-usa\frontend
-npm install
-$env:VITE_API_URL=""; npm run build     # relative /api, no interstitial
-# frontend/dist now has index.html + assets/
-```
-Upload the `dist` folder (or a zip) to the `taxi-empire-front` service as a
-release asset. `deploy/render/nginx/start.sh` copies `/app/dist` into the nginx
-root at boot and proxies the API to `BACKEND_URL`. Set
-**taxi-empire-front → Environment → `BACKEND_URL`** to
-`http://<backend-subdomain>.onrender.com` (no trailing slash).
-
-> Either option works for a test launch. Option A (pure static site) has the
-> fewest moving parts and is what most Render Telegram mini apps use.
-
----
-
-## 6. Claim the custom domain (removes the interstitial)
-
-1. Render → **Regions → Domains** → **New Domain** → `onrender.com` (free) →
-   pick an available name, e.g. `taxi-empire-usa.onrender.com`.
-2. Attach that domain to the **frontend** (static site or nginx service) under
-   **Settings → Custom Domains**. Render auto-issues and renews a TLS cert.
-3. Wait a couple of minutes for the cert, then
-   `https://taxi-empire-usa.onrender.com` should load the game with
+## Step 5 — Claim the custom domain (removes the interstitial)
+1. Render → **Regions → Domains** → **New Domain** → **`onrender.com`** (free)
+   → pick an available name, e.g. **`taxi-empire-usa.onrender.com`**.
+2. On the **`taxi-empire-front`** service → **Settings → Custom Domains** →
+   attach that domain. Render auto-issues a TLS cert (wait a couple minutes).
+3. `https://taxi-empire-usa.onrender.com` should now load the **game** with
    **no interstitial**.
 
----
+> If the domain name `taxi-empire-usa` is taken, pick any available
+> `onrender.com` name — just make it match exactly in Step 4 (`WEBAPP_URL`),
+> Step 3 (`CORS_ORIGINS`), and Step 6 (BotFather).
 
-## 7. Point Telegram at the domain
+## Step 6 — Point Telegram at the domain
+1. **@BotFather** → `/setdomain` → your bot → set it to your custom domain
+   (e.g. `taxi-empire-usa.onrender.com`, **no** `https://`).
+2. Confirm the bot's `WEBAPP_URL` (Step 4) is exactly
+   `https://<your-domain>`.
+3. Open your bot in Telegram and press **Open Taxi Empire** — the Mini App
+   should launch in the Telegram client.
 
-1. In **@BotFather** → `/setdomain` → your bot → set it to
-   `taxi-empire-usa.onrender.com` (no `https://`).
-2. Make sure the bot's `WEBAPP_URL` (step 4) is exactly
-   `https://taxi-empire-usa.onrender.com`.
-3. Open your bot in Telegram and press **Open Taxi Empire**.
-
----
+## Admin panel
+Visit **`https://<your-domain>/control/`** — enter the `ADMIN_API_KEY` and a
+6-digit TOTP code (from `ADMIN_TOTP_SECRET`) to sign in. It calls the backend's
+`/admin/*` endpoints, which are proxied to the backend by the routing rules.
 
 ## Verifying
-
-```powershell
-curl https://<backend>.onrender.com/health          # {"status":"ok",...}
-curl -I https://taxi-empire-usa.onrender.com/       # SPA, no interstitial
-# open in Telegram and confirm the menu button works
+```bash
+curl https://taxi-empire-backend.onrender.com/health     # {"status":"ok",...}
+curl -I  https://taxi-empire-usa.onrender.com/           # 200, the game (no interstitial)
+curl -I  https://taxi-empire-usa.onrender.com/control/   # 200, admin panel
 ```
+Open the bot in Telegram → **Open Taxi Empire** → play a few actions
+(buy a car, hire a driver) and confirm balances persist.
 
-## Free-tier limitations
+## TON payments (optional)
+`TON_RECIPIENT_ADDRESS` + `TONAPI_TOKEN` enable the TON side (payment intents,
+server-side verification, withdrawals). **Leave both blank** to ship without
+TON — the rest of the game is unaffected. The spec requires real confirmation
+before crediting, so nothing is faked when these are unset.
 
-- **Free web services sleep** after ~15 min without traffic; a request wakes
-  them in a few seconds. Fine for testing, not for a live audience.
-- **Free Postgres is 250 MB** with a 7-day backup window (use `BACKUP.md`).
-- **Redis** isn't free here; the backend handles its absence, so per-IP rate
-  limiting is off in this deployment (auth is still enforced).
-- The **admin panel** (`admin/` SPA) should be served at `/control/` on the
-  same domain; backend `/admin/*` is already proxied. It needs the same
-  "upload dist" treatment and uses `X-Admin-Key` + `X-Admin-TOTP` headers.
-
-## If you'd rather not use Render
-
-The repo root `INSTALL.md` documents the production path (VPS + Docker
-Compose + Caddy + your own domain): no interstitial and no free-tier sleep.
-Render here is purely to get a **quick, interstitial-free public URL for the
-Telegram Mini App** during pre-launch.
+## If something doesn't work
+- **Backend `{"detail":"Not found"}` on a route** → you're hitting the frontend
+  domain; the routing rule for that path may be missing (check `render.yaml`).
+- **Admin `/admin/*` 403 / auth errors** → wrong `ADMIN_API_KEY`/TOTP, or the
+  `/admin/*` proxy rule isn't active (re-save the Blueprint).
+- **Game shows a login/blank instead of the car list** → the backend isn't up or
+  `DATABASE_URL` is wrong; check the backend's deploy + health.
+- **Interstill appears again** → the custom domain isn't attached to the
+  **frontend** service, or its TLS cert hasn't finished (wait, then refresh).
