@@ -1,6 +1,6 @@
 {
   "local_port": 5007,
-  "cloudflared": "C:\\Users\\butch\\scoop\\apps\\nodejs-lts\\current\\bin\\cloudflared",
+  "cloudflared": "C:\\Users\\butch\\.unsloth\\studio\\bin\\cloudflared.exe",
   "tunnel_command": ["tunnel", "--no-autoupdate", "--url", "http://localhost:5007"],
   "python": "python",
   "log_file": "manager.log",

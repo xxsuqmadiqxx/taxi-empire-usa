@@ -11,8 +11,8 @@
 #  Architecture (free tier, mirrors the actual-pc pattern, no COI needed):
 #      backend   FastAPI :8000      (SQLite for local; Postgres/Redis on the VPS)
 #      bot       aiogram Telegram bot (long-polls; sets the mini-app button)
-#      frontend  Vite dev server :5173 (serves the SPA)
-#      nginx     reverse proxy :5007  ->  / : 5173, /api & /admin & /health : 8000
+#      frontend  built SPA (serves the compiled game on :80)
+#      nginx     reverse proxy :5007  ->  / : 80 (built frontend), /api & /admin & /health : 8000
 #      tunnel    cloudflared quick tunnel -> :5007  =>  https://xxx.trycloudflare.com
 #
 #  One cloudflared quick tunnel fronts the nginx host, so the public URL serves
@@ -28,7 +28,9 @@ $root = $PSScriptRoot
 $cfg  = (Get-Content (Join-Path $root 'config.json') -Raw | ConvertFrom-Json)
 
 $py          = if ($cfg.python) { $cfg.python } else { 'python' }
-$cloudflared = (Resolve-Path (Join-Path $root $cfg.cloudflared)).Path
+$cloudflaredRaw = $cfg.cloudflared
+$cloudflaredPath = if ([System.IO.Path]::IsPathRooted($cloudflaredRaw)) { $cloudflaredRaw } else { Join-Path $root $cloudflaredRaw }
+$cloudflared = if ($cloudflaredRaw) { (Resolve-Path $cloudflaredPath).Path } else { '' }
 $localPort   = [int]$cfg.local_port   # nginx reverse proxy (5007)
 $pidFile     = Join-Path $root 'manager.pid'
 $logFile     = Join-Path $root $cfg.log_file
@@ -152,9 +154,9 @@ switch ($action) {
             Write-Host "[API    ] localhost:8000/health -> HTTP $lr"
         } catch { Write-Host "[API    ] localhost:8000/health -> DOWN" }
         try {
-            $fr = (Invoke-WebRequest -Uri "http://localhost:5173/" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop).StatusCode
-            Write-Host "[Frontend] localhost:5173 -> HTTP $fr"
-        } catch { Write-Host "[Frontend] localhost:5173 -> DOWN" }
+            $fr = (Invoke-WebRequest -Uri "http://localhost:$localPort/" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop).StatusCode
+            Write-Host "[Frontend] via nginx localhost:$localPort/ -> HTTP $fr"
+        } catch { Write-Host "[Frontend] via nginx localhost:$localPort/ -> DOWN" }
         try {
             $nr = (Invoke-WebRequest -Uri "http://localhost:$localPort/health" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop).StatusCode
             $np = (Invoke-WebRequest -Uri "http://localhost:$localPort/" -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop).StatusCode

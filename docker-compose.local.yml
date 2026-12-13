@@ -55,11 +55,12 @@ services:
       WEBAPP_URL: ${BOT_PUBLIC_URL}
     depends_on: [backend]
 
+  # Built SPA (serves the compiled frontend on :80). The API is same-origin
+  # (relative /api) so it is proxied by the nginx reverse proxy -- no Vite dev
+  # server or host-side proxy needed in Docker.
   frontend:
     build: ./frontend
     restart: unless-stopped
-    ports:
-      - "5173:5173"
     environment:
       VITE_API_URL: ""
     depends_on: [backend]
