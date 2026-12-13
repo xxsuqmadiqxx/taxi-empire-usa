@@ -30,10 +30,11 @@ every deploy and ships an nginx config (`frontend/nginx/default.conf`) that:
   at `frontend/dist/control/`; the game rebuild never touches it).
 - reverse-proxies `/api/*`, `/admin/*` and `/health` → `taxi-empire-backend`.
 
-The backend's subdomain is injected automatically: `render.yaml` sets
-`BACKEND_UPSTREAM = {{taxi-empire-backend}}`, which Render expands to the
-backend's live `onrender.com` subdomain at deploy time and the Dockerfile
-substitutes into the nginx config. **You never add routing rules by hand.**
+The backend's subdomain is wired automatically: `render.yaml` sets
+`BACKEND_UPSTREAM` via a `fromService` reference to the backend's built-in
+`RENDER_EXTERNAL_HOSTNAME` env var (e.g. `taxi-empire-backend.onrender.com`),
+and the Dockerfile substitutes it into the nginx config at build time.
+**You never add routing rules by hand.**
 So the game, the admin panel, and the API all live on **one domain** — the
 simplest, interstitial-free setup.
 
@@ -53,17 +54,20 @@ No action needed. (If you ever re-push, use a GitHub token or `gh auth login`.)
 ## Step 2 — Deploy the Blueprint
 1. Go to <https://dashboard.render.com> and sign in (free account).
 2. **New → Blueprint** → select repo **`taxi-empire-usa`** → **main**.
-3. Render lists the four services from `render.yaml` → click **Create**.
-4. Render creates the Postgres database and prints its **connection string**.
-   **Copy it** — you'll paste it in Step 3.
+3. Render lists the resources from `render.yaml` (1 Postgres + 3 services) →
+   click **Create**.
+4. Render creates the Postgres database. Its **connection string is wired
+   automatically** into the backend's `DATABASE_URL` via a `fromDatabase`
+   reference in `render.yaml` — you do **not** need to copy it.
 
 ## Step 3 — Configure the **backend** service
-Open **`taxi-empire-backend` → Environment**. Render may pre-fill `DATABASE_URL`
-and `REDIS_URL` from the Blueprint — **replace** them with the real values:
+Open **`taxi-empire-backend` → Environment**. `DATABASE_URL` is already wired
+automatically from the Postgres database (via `fromDatabase` in `render.yaml`)
+— **you usually do not need to touch it**. Set the secrets below:
 
 | Key | Value |
 |---|---|
-| `DATABASE_URL` | Paste Render's string, but **add `+psycopg`**: `postgresql+psycopg://USER:PASSWORD@HOST:5432/DB?sslmode=require` |
+| `DATABASE_URL` | *(auto-wired — leave as-is. The backend's settings.py accepts both `postgresql://` and `postgresql+psycopg://` URLs.)* |
 | `REDIS_URL` | *(leave blank — rate limiting auto-degrades)* |
 | `TELEGRAM_BOT_TOKEN` | your real bot token |
 | `TELEGRAM_BOT_USERNAME` | `TaxiEmpireBot` (your bot's username, no `@`) |
@@ -137,9 +141,9 @@ before crediting, so nothing is faked when these are unset.
   domain; the nginx `location` for that path is missing (check
   `frontend/nginx/default.conf`).
 - **`/api` or `/admin` 502 / can't reach upstream** → the `BACKEND_UPSTREAM`
-  placeholder wasn't substituted. It should auto-fill from
-  `{{taxi-empire-backend}}` at deploy time; if not, set `BACKEND_UPSTREAM`
-  on the frontend service to the backend's `onrender.com` subdomain and redeploy.
+  value wasn't resolved. It's wired via `fromService` to the backend's
+  `RENDER_EXTERNAL_HOSTNAME`; if it's empty, set `BACKEND_UPSTREAM` on the
+  frontend service to the backend's `onrender.com` subdomain and redeploy.
 - **Admin `/admin/*` 403 / auth errors** → wrong `ADMIN_API_KEY`/TOTP, or the
   `/admin/` nginx location isn't matching (re-save the Blueprint / rebuild).
 - **Game shows a login/blank instead of the car list** → the backend isn't up or
