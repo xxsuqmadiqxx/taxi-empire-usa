@@ -7,13 +7,15 @@
 #   1. taxi-empire-db      - Postgres 16 (the game database)
 #   2. taxi-empire-backend - FastAPI web service (API, /api + /admin + /health)
 #   3. taxi-empire-bot     - aiogram Telegram bot (background worker, long-poll)
-#   4. taxi-empire-front   - nginx web service serving the built React SPA
+#   4. taxi-empire-front   - React SPA served as a Render Static Site ("spasite").
+#                             Render runs `npm install && npm run build` on every
+#                             deploy, so there is NOTHING to upload manually.
 #
 # AFTER the blueprint creates the resources you must:
 #   * set the secrets (bot token, admin key, TOTP, app secret) in the dashboard,
-#   * point taxi-empire-front's BACKEND_URL at the backend's subdomain,
-#   * upload the built frontend/dist into the front service (see README),
 #   * claim a free onrender.com domain and attach it to the FRONTEND,
+#   * add Routing rules on the frontend forwarding /api, /admin, /ton, /health,
+#     /ton-health to the backend (so the API is same-origin — no CORS/interstitial),
 #   * set that domain in @BotFather (/setdomain) and in the bot's WEBAPP_URL.
 #
 # The {{...}} values are filled in by Render during a Blueprint deploy. Hardcode
@@ -58,8 +60,11 @@ services:
         value: ""
       - key: TONAPI_TOKEN
         sync: false
+      # The frontend is same-origin (proxied through the SPA), so it needs no
+      # CORS entry here. The only extra origin is the backend's own subdomain,
+      # which serves /health and /ton-health directly.
       - key: CORS_ORIGINS
-        value: https://taxi-empire-usa.onrender.com,http://localhost:5173,http://localhost:5174
+        value: http://taxi-empire-backend.onrender.com,http://localhost:5173,http://localhost:5174
 
   - type: worker
     name: taxi-empire-bot
@@ -74,14 +79,30 @@ services:
       - key: WEBAPP_URL
         value: https://taxi-empire-usa.onrender.com
 
-  - type: web
+  - type: spasite
     name: taxi-empire-front
     plan: free
-    runtime: docker
-    dockerContext: ./deploy/render/nginx
-    dockerFilePath: ./deploy/render/nginx/Dockerfile
+    runtime: node
+    buildCommand: npm install && npm run build
+    publishPath: frontend/dist
     autoDeploy: true
-    healthCheckPath: /health
-    envVars:
-      - key: BACKEND_URL
-        value: http://taxi-empire-backend.onrender.com
+    # VITE_API_URL is intentionally LEFT EMPTY (not set) so the built app calls
+    # RELATIVE /api, /admin and /ton paths. Those stay same-origin behind this
+    # domain; the Routing rules below forward them to the backend service.
+    # This is what keeps the Telegram Mini App free of interstitial pages.
+    routing:
+      - path: /api/*
+        proxy:
+          upstream: taxi-empire-backend
+      - path: /admin/*
+        proxy:
+          upstream: taxi-empire-backend
+      - path: /ton/*
+        proxy:
+          upstream: taxi-empire-backend
+      - path: /health
+        proxy:
+          upstream: taxi-empire-backend
+      - path: /ton-health
+        proxy:
+          upstream: taxi-empire-backend
