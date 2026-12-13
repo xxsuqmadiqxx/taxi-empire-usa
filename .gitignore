@@ -12,3 +12,11 @@ manager.err.log
 status.json
 manager.pid
 *.local.db
+
+# Local-only tunnel / manager artifacts (do not ship to Render).
+config.json
+tunnel_manager.py
+cf-*.log
+ngrok*.log
+manual_cf*.log
+env/

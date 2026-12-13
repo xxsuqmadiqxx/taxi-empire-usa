@@ -1,0 +1,87 @@
+# Render Blueprint (render.yaml) for TAXI EMPIRE USA.
+#
+# Deploy via:  Render dashboard -> New -> Blueprint  (point it at this repo)
+# OR:          the "Deploy to Render" button if Render recognizes this file.
+#
+# What it provisions:
+#   1. taxi-empire-db      - Postgres 16 (the game database)
+#   2. taxi-empire-backend - FastAPI web service (API, /api + /admin + /health)
+#   3. taxi-empire-bot     - aiogram Telegram bot (background worker, long-poll)
+#   4. taxi-empire-front   - nginx web service serving the built React SPA
+#
+# AFTER the blueprint creates the resources you must:
+#   * set the secrets (bot token, admin key, TOTP, app secret) in the dashboard,
+#   * point taxi-empire-front's BACKEND_URL at the backend's subdomain,
+#   * upload the built frontend/dist into the front service (see README),
+#   * claim a free onrender.com domain and attach it to the FRONTEND,
+#   * set that domain in @BotFather (/setdomain) and in the bot's WEBAPP_URL.
+#
+# The {{...}} values are filled in by Render during a Blueprint deploy. Hardcode
+# the Postgres connection into the backend so the first build works before you
+# edit anything (you can also set DATABASE_URL manually later).
+services:
+  - type: pserv
+    name: taxi-empire-db
+    plan: free
+    # Free 250MB tier is enough for the game-only release.
+    database:
+      name: taxi-empire-db
+      # After deploy Render shows the connection string; set it on the backend
+      # as DATABASE_URL (or let the backend fall back to the value below).
+
+  - type: web
+    name: taxi-empire-backend
+    plan: free
+    runtime: docker
+    dockerContext: ./backend
+    dockerFilePath: ./backend/Dockerfile
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        value: postgresql+psycopg://taxi:change-me@host:5432/taxi_empire
+      - key: REDIS_URL
+        value: redis://localhost:6379/0
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        value: TaxiEmpireBot
+      - key: ADMIN_API_KEY
+        sync: false
+      - key: ADMIN_TOTP_SECRET
+        sync: false
+      - key: APP_SECRET
+        sync: false
+      - key: TON_NETWORK
+        value: mainnet
+      - key: TON_RECIPIENT_ADDRESS
+        value: ""
+      - key: TONAPI_TOKEN
+        sync: false
+      - key: CORS_ORIGINS
+        value: https://taxi-empire-usa.onrender.com,http://localhost:5173,http://localhost:5174
+
+  - type: worker
+    name: taxi-empire-bot
+    plan: free
+    runtime: docker
+    dockerContext: ./bot
+    dockerFilePath: ./bot/Dockerfile
+    autoDeploy: false   # keep it simple; restart manually when the URL changes
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: WEBAPP_URL
+        value: https://taxi-empire-usa.onrender.com
+
+  - type: web
+    name: taxi-empire-front
+    plan: free
+    runtime: docker
+    dockerContext: ./deploy/render/nginx
+    dockerFilePath: ./deploy/render/nginx/Dockerfile
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: BACKEND_URL
+        value: http://taxi-empire-backend.onrender.com
