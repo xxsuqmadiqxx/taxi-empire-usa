@@ -1,6 +1,35 @@
 # Installation — TAXI EMPIRE USA
 
 This guide deploys the game-only build. It does not configure TON deposits or payouts.
+# Installation — TAXI EMPIRE USA
+
+This guide deploys the game-only build. It does not configure TON deposits or payouts.
+
+## 0. Quick start — FREE local launch (no VPS, no domain)
+
+Test the full game publicly from your own machine, no server or domain required.
+This mirrors the `actual-pc` pattern: Docker + Cloudflared quick tunnel.
+
+```powershell
+cd taxi-empire-usa
+# .env is already present (or copy .env.example and fill TELEGRAM_BOT_TOKEN)
+manage.ps1 start     # builds backend+bot+frontend+nginx, opens a trycloudflare tunnel
+manage.ps1 status    # show every component + the live public URL
+manage.ps1 stop      # tear it all down
+```
+
+`start` prints a live URL like `https://<random>.trycloudflare.com`. Open it in a
+browser to play (it uses a demo login outside Telegram), or send `/start` to your
+bot to open it as a Telegram Mini App.
+
+Notes:
+- The tunnel subdomain is random and changes on each `start`; `start` rebuilds the
+  bot with the current URL automatically.
+- Requires Docker Desktop running and a valid `TELEGRAM_BOT_TOKEN` in `.env`.
+- This is for **testing/pre-launch**. For the real public launch use the VPS
+  instructions below (stable domain + Caddy + Postgres + Redis).
+
+## 1. Requirements
 
 ## 1. Requirements
 
