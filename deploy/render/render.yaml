@@ -25,7 +25,8 @@
 #   * Docker build fields are `rootDir` (build context) and `dockerfilePath`
 #     (Dockerfile path, relative to rootDir). There is no `dockerContext` and no
 #     `dockerFilePath` (capital P).
-#   * `autoDeploy` is deprecated — use `autoDeployTrigger: on|off`.
+#   * `autoDeploy` is deprecated — use `autoDeployTrigger: auto|manual`.
+#     (`auto` = deploy on git push; `manual` = deploy on the Deploy button.)
 #   * Docker builds use `rootDir` (the subdir holding the Dockerfile). The Dockerfile
 #     lives at the root of each subdir, so no separate `dockerfilePath` is needed.
 #   * There is no `{{...}}` templating. Cross-resource values use `fromService` /
@@ -55,7 +56,7 @@ services:
     plan: free
     runtime: docker
     rootDir: backend
-    autoDeployTrigger: on
+    autoDeployTrigger: auto
     healthCheckPath: /health
     envVars:
       # Render injects the live Postgres connection string (postgresql://user:pass@
@@ -97,7 +98,7 @@ services:
     plan: free
     runtime: docker
     rootDir: bot
-    autoDeployTrigger: off  # keep it simple; restart manually when the URL changes
+    autoDeployTrigger: manual  # keep it simple; deploy manually when the URL changes
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
@@ -111,7 +112,7 @@ services:
     plan: free
     runtime: docker
     rootDir: frontend
-    autoDeployTrigger: on
+    autoDeployTrigger: auto
     healthCheckPath: /health
     envVars:
       # VITE_API_URL is intentionally LEFT EMPTY (the Dockerfile's ARG defaults to
