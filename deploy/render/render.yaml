@@ -25,10 +25,12 @@
 #   * Docker build fields are `rootDir` (build context) and `dockerfilePath`
 #     (Dockerfile path, relative to rootDir). There is no `dockerContext` and no
 #     `dockerFilePath` (capital P).
-#   * `autoDeploy` is deprecated — use `autoDeployTrigger` with values
-#     `commit` | `push` | `manual` | `off`.
-#     (Omit the field entirely to auto-deploy on push = the default `commit`
-#      for new services. Set `manual` to deploy only via the Deploy button.)
+#   * `autoDeploy` is deprecated — use `autoDeployTrigger`. The ONLY valid values
+#     (per https://render.com/schema/render.yaml.json) are:
+#        `off`       = never auto-deploy (deploy manually from the dashboard)
+#        `commit`    = auto-deploy on every git commit  (the default for new services)
+#        `checksPass`= auto-deploy only when CI checks pass
+#     (There is NO `auto`, `push`, or `manual` — those are rejected by Render.)
 #   * Docker builds use `rootDir` (the subdir holding the Dockerfile). The Dockerfile
 #     lives at the root of each subdir, so no separate `dockerfilePath` is needed.
 #   * There is no `{{...}}` templating. Cross-resource values use `fromService` /
@@ -59,7 +61,7 @@ services:
     runtime: docker
     rootDir: backend
     # autoDeployTrigger omitted on purpose: new services default to `commit`
-    # (auto-deploy on git push). The valid values are commit | push | manual | off.
+    # (auto-deploy on each git push). Valid values are off | commit | checksPass.
     healthCheckPath: /health
     envVars:
       # Render injects the live Postgres connection string (postgresql://user:pass@
@@ -101,7 +103,7 @@ services:
     plan: free
     runtime: docker
     rootDir: bot
-    autoDeployTrigger: manual  # `manual` is a valid value; deploy only via the Deploy button
+    autoDeployTrigger: off  # only off | commit | checksPass are valid; `off` = no auto-deploy (trigger manually)
     envVars:
       - key: TELEGRAM_BOT_TOKEN
         sync: false
