@@ -1,0 +1,106 @@
+# ============================================================================
+#  docker-compose.cloudflare.yml -- FREE production-ish deploy for TAXI EMPIRE USA.
+#
+#  Same shape as docker-compose.local.yml but hardened for a Cloudflare tunnel:
+#    * Postgres 16 (real DB, data on a volume) instead of SQLite
+#    * Redis 7 (real rate limiting / cache)
+#    * a `cloudflared` service running a NAMED tunnel so the public URL is a
+#      FIXED custom domain (NOT a random *.trycloudflare.com that changes every
+#      restart) -- this keeps the Telegram Mini App + BotFather /setdomain
+#      stable so nothing ever points at a dead/stale host.
+#
+#  The Telegram BOT (bot/) is intentionally NOT a container here. It runs on the
+#  operator's machine (manage.ps1 -> tunnel_manager.py) as an outbound long-poll
+#  so that (a) the bot token is never stored on a cloud host, and (b) Cloudflare
+#  never sees the token. The bot reads WEBAPP_URL from .env, so it always points
+#  at the fixed public domain below.
+#
+#  One-time Cloudflare dashboard setup (before `up`): see DEPLOY_CLOUDFLARE.md.
+#  Short version:
+#    1. Cloudflare dashboard -> Network -> Tunnels -> Create tunnel (cloudflared)
+#       -> copy the TOKEN (CF_TUNNEL_TOKEN below).
+#    2. In that tunnel: add a Public Hostname  <your-domain>.com  ->  frontend:80
+#    3. Point your domain's DNS (CNAME/A) at <tunnel-name>.cfargotunnel.com
+#    4. @BotFather -> /setdomain -> <your-domain>.com
+#
+#  Start:
+#    cp .env.example .env            # then fill the secrets
+#    docker compose -f docker-compose.cloudflare.yml up -d --build
+#
+#  The bot (on your PC):
+#    WEBAPP_URL=https://<your-domain>.com  manage.ps1 start
+# ============================================================================
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taxi_empire
+      POSTGRES_USER: taxi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taxi -d taxi_empire"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Not exposed to the host; reachable only inside this compose network.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # ${VAR:-default} lets you override per-machine in .env but still gives
+      # sane in-network defaults so the file works with only a minimal .env.
+      DATABASE_URL: postgresql+psycopg://taxi:${POSTGRES_PASSWORD}@db:5432/taxi_empire
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://taxi-empire.local}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: ""          # relative /api,/admin,/ton -> same-origin via nginx
+    depends_on:
+      - backend
+
+  # The Cloudflare tunnel: runs the cloudflared daemon against a NAMED tunnel.
+  # The Cloudflare edge terminates HTTPS and forwards to `frontend:80`.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    # `tunnel run` uses the token (no config file) and connects OUT to the
+    # Cloudflare edge; it exposes no local HTTP port, so there is no port mapping
+    # and no in-container healthcheck. Liveness is visible in `docker compose ps`
+    # and by hitting the public domain.
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+    depends_on:
+      - frontend
+
+volumes:
+  pgdata:
+  redisdata:

@@ -9,7 +9,8 @@ Adapted from the `actual-pc` project. What it does:
      game is reachable through the single tunnel URL.
   2. Writes the live https URL to status.json (for manage.ps1 to read).
   3. Optional bot push: if config.json has `telegram_bot_endpoint` and
-     `telegram_bot_secret` set, it pushes the live URL to the Render bot via
+     `telegram_bot_secret` set, it pushes the live URL to the bot's update
+     endpoint via
      POST /update {secret, url} and re-asserts it periodically so a free-tier
      spin-down can never leave a stale button. Left OFF by default -- the
      local aiogram bot reads WEBAPP_URL from .env.

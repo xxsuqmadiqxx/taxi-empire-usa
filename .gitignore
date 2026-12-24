@@ -5,10 +5,10 @@ __pycache__/
 .pytest_cache/
 .venv/
 node_modules/
-# The Render Static Site rebuilds the GAME into frontend/dist on every deploy,
-# so its generated assets are ignored here. The admin panel (frontend/dist/
-# control/), 404.html, and the TON Connect manifest are committed (the SPA
-# build does not rebuild them). Negation can only re-include paths whose
+# The Docker/Vite frontend image rebuilds the GAME into frontend/dist on every
+# build, so its generated assets are ignored here. The admin panel
+# (frontend/dist/control/), 404.html, and the TON Connect manifest are committed
+# (the SPA build does not rebuild them). Negation can only re-include paths whose
 # PARENT dir isn't ignored, so the per-file rules below in frontend/dist/
 # .gitignore handle what is/isn't tracked.
 frontend/dist/index.html
@@ -23,7 +23,7 @@ status.json
 manager.pid
 *.local.db
 
-# Local-only tunnel / manager artifacts (do not ship to Render).
+# Local-only tunnel / manager artifacts (dev-machine only; not part of the deploy).
 config.json
 tunnel_manager.py
 cf-*.log
