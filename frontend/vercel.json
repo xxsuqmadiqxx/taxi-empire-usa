@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://taxi-empire-backend.onrender.com/api/:path*"
+    }
+  ]
+}
