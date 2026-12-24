@@ -9,8 +9,27 @@
 #                                       list — NOT a `services:` entry.
 #   services:
 #     taxi-empire-backend - FastAPI web service (runtime: docker) — /api, /admin, /health
-#     taxi-empire-bot     - aiogram Telegram bot worker (runtime: docker, long-poll)
 #     taxi-empire-front   - React game SPA served by an nginx web service (runtime: docker).
+#
+# NOTE (2026-12-24): the `taxi-empire-bot` aiogram worker was REMOVED from this
+# blueprint. Render offers NO free `worker` plan (smallest worker is the paid
+# 0.5c-512mb), and any paid resource forces the "Payment Information Required"
+# card-verification modal — which we want to avoid on the free tier. The bot is
+# a long-polling aiogram process (bot/main.py: dp.start_polling), so it cannot
+# be a free `web` service either. Re-add it as a paid worker when you accept the
+# cost:
+#   - type: worker
+#     name: taxi-empire-bot
+#     plan: 0.5c-512mb
+#     runtime: docker
+#     rootDir: bot
+#     envVars:
+#       - key: TELEGRAM_BOT_TOKEN
+#         sync: false
+#       - key: WEBAPP_URL
+#         value: https://taxi-empire-usa.onrender.com
+# (Alternatively run the bot on a $0 host such as a Cloudflare Worker / Oracle
+#  free VM, since it is just an outbound long-poll loop.)
 #                           NOTE: a Render "Static Site" has NO `web` Blueprint type,
 #                           so the frontend is a normal `web` service. Its
 #                           Dockerfile (frontend/Dockerfile) runs
@@ -96,20 +115,6 @@ services:
       # plus the local dev origins.
       - key: CORS_ORIGINS
         value: https://taxi-empire-backend.onrender.com,http://localhost:5173,http://localhost:5174
-
-  # --------------------------------------------------------------------- bot
-  - type: worker
-    name: taxi-empire-bot
-    plan: free
-    runtime: docker
-    rootDir: bot
-    autoDeployTrigger: off  # only off | commit | checksPass are valid; `off` = no auto-deploy (trigger manually)
-    envVars:
-      - key: TELEGRAM_BOT_TOKEN
-        sync: false
-      # Public frontend URL the bot advertises as the Mini App webapp.
-      - key: WEBAPP_URL
-        value: https://taxi-empire-usa.onrender.com
 
   # ------------------------------------------------------------------- front
   - type: web
